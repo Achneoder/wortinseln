@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wortinseln</title>
+<meta name="claude:search" content="Eine deutschsprachige Simulation erfundener Sprachen auf einer Inselwelt. Man lässt 2400 Jahre ablaufen, sieht Siedler zu neuen Inseln fahren und Wörter sich verändern, und tippt ein Wort an, um seine ganze Etymologie zu lesen. Gemalte Seekarte mit türkisem Meer, Vulkanen, Schiffen und farbigen Wortschildern. Auch: Sprachwandel-Simulator, Conlang-Generator, Stammbaum der Sprachen.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Gentium+Plus:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="map" aria-label="Karte der Inseln">
+  <canvas id="sea"></canvas><div id="halos"></div><canvas id="land"></canvas><canvas id="life"></canvas>
+  <div id="labels"></div>
+  <header id="top"><h1 class="sr">Wortinseln</h1>
+    <button type="button" id="concept" data-go="concept"><span>Das Wort für <b id="concept-name">Stern</b></span><small id="concept-count"></small></button>
+  </header>
+  <p id="wait">Die Inseln steigen aus dem Meer …</p>
+</main>
+<aside id="sheet" hidden aria-labelledby="sheet-title">
+  <div class="bar-top"><button type="button" id="back" hidden>Zurück</button><span id="sheet-title"></span><button type="button" id="close">Schließen</button></div>
+  <div id="sheet-body" tabindex="-1"></div>
+</aside>
+<footer id="deck">
+  <button type="button" id="news" data-go="chronicle" ><span id="news-text"></span></button>
+  <div id="clock">
+    <button type="button" id="play" aria-label="Abspielen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M7 4l13 8-13 8z"/><path class="s" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+    <div id="track"><div id="when">Jahr <b id="year">0</b></div><div id="marks"></div><input type="range" id="time" min="0" value="0" aria-label="Jahr"></div>
+    <button type="button" id="speed" aria-label="Geschwindigkeit wechseln">ruhig</button>
+  </div>
+  <nav id="nav"><button type="button" data-go="chronicle">Chronik</button><button type="button" data-go="tree">Stammbaum</button><button type="button" data-go="world">Welt</button></nav>
+</footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
