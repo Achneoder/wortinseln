@@ -2,11 +2,15 @@
 import { YEARS, understanding, lookup, formAt, rootOf } from './sim.js';
 import { CONCEPTS } from './concepts.js';
 import { LAW, ipa, spell, spellSound } from './sounds.js';
+import { canSpeak } from './voice.js';
 import { chain, relatives, hiddenIn, sensesAt, nameOf, gloss, tell, BIG } from './history.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const W = (form) => `<span class="w">${esc(spell(form))}</span>`;
 const go = (page, id, inner, cls = '') => `<button type="button" data-go="${page}" data-id="${id}" class="${cls}">${inner}</button>`;
+
+const EAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="wave" d="M16 8.5q3 3.5 0 7M18.6 6q5 6 0 12"/></svg>';
+const sayBtn = (form, lang, label) => (canSpeak ? `<button type="button" class="ear" data-say="${esc(form)}" data-lang="${lang}" aria-label="${label}">${EAR}</button>` : '');
 
 // Neue oder veränderte Laute hervorheben (längste gemeinsame Teilfolge)
 function marked(before, after) {
@@ -44,14 +48,15 @@ export function wordPage(ctx, id) {
     return go('word', x.id, `${W(formAt(x, year))}<small>${s.map((c) => esc(gloss(c))).join(', ')}${x.lang === w.lang ? '' : ` · ${esc(nameOf(world, x.lang, year))}`}</small>`, 'chip');
   };
   return `
-  <h2 class="big w">${esc(spell(form))}</h2>
+  <div class="head"><h2 class="big w">${esc(spell(form))}</h2>${sayBtn(form, w.lang, 'Wort anhören')}</div>
   <p class="lead"><span class="ipa">[${esc(ipa(form))}]</span> ${senses.map((c) => `‚${esc(gloss(c))}‘`).join(' und ')}
     ${go('lang', w.lang, `auf ${esc(place)}`, 'link')}</p>
   ${end ? `<p class="dead">${end.cause?.type === 'sprachtod' ? `Mit der Sprache der Insel im Jahr ${end.y} verstummt.` : `Seit dem Jahr ${end.y} nicht mehr gebraucht. Man sagt nun ${go('word', end.by, W(formAt(world.words[end.by], year)), 'link')}.`}</p>` : ''}
-  <p class="facts">${year - entries[0].y} Jahre alt, ${laws === 1 ? 'ein Lautgesetz' : `${laws} Lautgesetze`}, ${isles === 1 ? 'nie von seiner Insel fortgekommen' : `über ${isles} Inseln gewandert`}</p>
+  <p class="facts">${year - entries[0].y} Jahre alt, ${!laws ? 'kein Lautgesetz' : laws === 1 ? 'ein Lautgesetz' : `${laws} Lautgesetze`}, ${isles === 1 ? 'nie von seiner Insel fortgekommen' : `über ${isles} Inseln gewandert`}</p>
+  ${canSpeak && entries.length > 1 ? '<p><button type="button" class="btn" data-story="1">Die ganze Geschichte anhören</button></p>' : ''}
   <ol class="line">${entries.map((e) => `
     <li class="k-${e.kind}"><b class="y">${e.y}</b><div>
-      <span class="w form">${marked(e.before, e.after)}</span>
+      <div class="head"><span class="w form">${marked(e.before, e.after)}</span>${sayBtn(e.after, e.lang, 'Diese Form anhören')}</div>
       <strong>${esc(e.title)}</strong>
       ${e.formula ? `<span class="rule">${esc(e.formula)}</span>` : ''}
       ${e.parts.length ? `<div class="parts">${(e.flip ? [...e.parts].reverse() : e.parts).map((p) => go('word', p.id, `${W(p.form)}<small>${esc(gloss(p.concept))}</small>`, 'chip')).join('<i>+</i>')}</div>` : ''}

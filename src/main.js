@@ -3,6 +3,7 @@ import { CONCEPT, CONCEPTS } from './concepts.js';
 import { spell } from './sounds.js';
 import { nameOf, rootsOf, tell, BIG } from './history.js';
 import { IslandMap } from './map.js';
+import { say, hush, canSpeak } from './voice.js';
 import * as pages from './panels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +31,7 @@ const freshName = () => `${pick(PLACES)}${pick(SPOTS)}-${1 + Math.floor(Math.ran
 
 // ——— Welt laden ———
 function openWorld(seed, at = null) {
+  hush();
   S.playing = false;
   $('wait').hidden = false;
   requestAnimationFrame(() => setTimeout(() => {
@@ -133,6 +135,7 @@ function ticker(y, jump) {
 
 // ——— Zeit ———
 function play(on) {
+  if (on) hush();
   if (on && S.t >= YEARS) S.t = 0;
   S.playing = on;
   $('play').setAttribute('aria-label', on ? 'Anhalten' : 'Abspielen');
@@ -159,6 +162,7 @@ const RENDER = { word: pages.wordPage, lang: pages.langPage, concept: pages.conc
 const TITLES = { word: 'Wortgeschichte', lang: 'Insel und Sprache', concept: 'Wort wählen', chronicle: 'Chronik', tree: 'Stammbaum', world: 'Welt' };
 let sheetYear = -1, sheetTimer = 0;
 function render() {
+  hush();
   const p = S.stack.at(-1), body = $('sheet-body');
   const open = new Set([...body.querySelectorAll('details[open]')].map((d) => d.dataset.key));
   body.innerHTML = RENDER[p.page]({ world: S.world, year: yearNow(), concept: S.concept, all: S.all }, p.id);
@@ -190,13 +194,53 @@ function open(page, id = null, root = false) {
   showSheet();
   $('sheet-body').focus({ preventScroll: true });
 }
-function close() { S.stack = []; showSheet(); }
+function close() { hush(); S.stack = []; showSheet(); }
+
+// ——— Stimmen ———
+let speaking = null;
+function perform(button, list) {
+  if (speaking === button) return hush();
+  hush();
+  speaking = button;
+  button.classList.add('on');
+  let lit = null;
+  const light = (el) => { lit?.classList.remove('now'); lit = el; el?.classList.add('now'); };
+  say(list.map((x) => ({ ...x, show: () => { light(x.el); if (x.scroll) x.el.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } })), () => {
+    light(null);
+    button.classList.remove('on');
+    if (speaking === button) speaking = null;
+  });
+}
+const islandOf = (lang) => S.world.langs[lang].island;
+function tour(button) {
+  play(false);
+  const list = [];
+  for (const el of $('labels').children) {
+    if (el.hidden || !el.dataset.word) continue;
+    const { form } = lookup(S.world, S.world.langs[el.dataset.lang], S.concept, yearNow());
+    list.push({ el, form, island: +el.dataset.island });
+  }
+  list.sort((a, b) => S.world.islands[a.island].y - S.world.islands[b.island].y);
+  perform(button, list);
+}
+function story(button) {
+  // Nur Stationen, an denen sich der Klang oder die Insel ändert
+  let last = '';
+  const list = [...document.querySelectorAll('#sheet-body > .line > li')].map((el) => {
+    const ear = el.querySelector('.ear');
+    return { el, scroll: true, form: ear.dataset.say, island: islandOf(ear.dataset.lang) };
+  }).filter((x) => { const key = x.form + x.island, fresh = key !== last; last = key; return fresh; });
+  perform(button, list);
+}
 
 // ——— Bedienung ———
 document.addEventListener('click', (ev) => {
-  const el = ev.target.closest('[data-go],[data-concept],[data-all],[data-act],.tag');
+  const el = ev.target.closest('[data-go],[data-concept],[data-all],[data-act],[data-say],[data-story],#listen,.tag');
   if (!el || !S.world) return;
   if (el.classList.contains('tag')) return el.dataset.word ? open('word', +el.dataset.word, true) : open('lang', +el.dataset.lang, true);
+  if (el.id === 'listen') { close(); return tour(el); }
+  if (el.dataset.say) return perform(el, [{ form: el.dataset.say, island: islandOf(el.dataset.lang) }]);
+  if (el.dataset.story) return story(el);
   if (el.dataset.concept) { follow(el.dataset.concept); close(); return paint(true); }
   if (el.dataset.all !== undefined) { S.all = !!el.dataset.all; return render(); }
   if (el.dataset.act === 'new') return openWorld(freshName());
@@ -221,6 +265,7 @@ $('back').onclick = () => { S.stack.pop(); showSheet(); };
 $('close').onclick = close;
 $('play').onclick = () => { if (!S.playing && matchMedia('(max-width: 819px)').matches) close(); play(!S.playing); };
 $('speed').onclick = () => { S.speed = (S.speed + 1) % SPEEDS.length; $('speed').textContent = SPEED_NAMES[S.speed]; };
+$('listen').hidden = !canSpeak;
 $('time').max = YEARS;
 $('time').oninput = (ev) => { play(false); S.t = +ev.target.value; paint(true); };
 addEventListener('hashchange', () => { const s = slug(location.hash.slice(1)); if (s && s !== S.world?.seed) openWorld(s); });

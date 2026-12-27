@@ -110,3 +110,10 @@ summary { min-height: 40px; padding: 8px 0; color: var(--accent); cursor: pointe
   #deck { grid-area: 1 / 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding-left: max(16px, env(safe-area-inset-left)); } #news { height: 84px; } #news span { -webkit-line-clamp: 4; }
   #top { justify-content: start; padding: 8px; } #concept { padding: 6px 14px; }
 }
+.ear { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--accent); }
+.ear svg { width: 24px; fill: currentColor; } .ear .wave { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.ear.on, .btn.on { background: var(--accent); color: var(--on); }
+#listen { pointer-events: auto; align-self: center; margin-left: 10px; width: 52px; height: 52px; background: var(--paper); box-shadow: 0 3px 0 rgb(0 40 50 / .28); } #listen.on { background: var(--accent); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .line .head { margin: -12px 0 -4px; } .line .form { margin: 0; }
+.tag.now { z-index: 2; box-shadow: 0 0 0 4px var(--accent), 0 2px 12px rgb(0 40 50 / .6); }
+.line > li.now::after { box-shadow: 0 0 0 5px var(--accent); } .line > li.now .form { color: var(--accent); }

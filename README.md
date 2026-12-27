@@ -23,6 +23,7 @@ Kein Build, keine Abhängigkeiten. Der Name einer Welt steht hinter dem `#` in d
 | `src/sim.js` | die Simulation, Jahr für Jahr, mit vollständigem Protokoll |
 | `src/history.js` | liest das Protokoll: Wortgeschichte, Verwandte, Chronik |
 | `src/map.js` | Karte, Schiffe, Hütten, Vulkane |
+| `src/voice.js` | Sprachsynthese: Stimme und Rauschen durch Resonanzen, ohne Aufnahmen |
 | `src/panels.js`, `src/main.js` | Seiten und Bedienung |
 
 ## Was simuliert wird
