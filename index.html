@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Wortinseln</title>
-<meta name="claude:search" content="Eine deutschsprachige Simulation erfundener Sprachen auf einer Inselwelt. Man lässt 2400 Jahre ablaufen, sieht Siedler zu neuen Inseln fahren und Wörter sich verändern, und tippt ein Wort an, um seine ganze Etymologie zu lesen und die Wörter gesprochen zu hören. Gemalte Seekarte mit türkisem Meer, Vulkanen, Schiffen und farbigen Wortschildern. Auch: Sprachwandel-Simulator, Conlang-Generator, Stammbaum der Sprachen.">
+<meta name="claude:search" content="Eine deutschsprachige Simulation erfundener Sprachen auf einer Inselwelt. Man lässt 2400 Jahre ablaufen, sieht Siedler zu neuen Inseln fahren und Wörter sich verändern, und tippt ein Wort an, um seine ganze Etymologie zu lesen und die Wörter gesprochen zu hören. Man kann eigene Sätze bauen und in die Geschichte eingreifen, um zwei Verläufe zu vergleichen. Gemalte Seekarte mit türkisem Meer, Vulkanen, Schiffen und farbigen Wortschildern. Auch: Sprachwandel-Simulator, Conlang-Generator, Stammbaum der Sprachen.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Gentium+Plus:ital,wght@0,400;0,700;1,400&display=swap">
@@ -16,6 +16,7 @@
   <header id="top"><h1 class="sr">Wortinseln</h1>
     <button type="button" id="concept" data-go="concept"><span>Das Wort für <b id="concept-name">Stern</b></span><small id="concept-count"></small></button>
     <button type="button" id="listen" class="ear" aria-label="Alle Inseln nacheinander anhören"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="wave" d="M16 8.5q3 3.5 0 7M18.6 6q5 6 0 12"/></svg></button>
+    <div id="paths" class="seg" hidden><button type="button" data-path="base">Ohne</button><button type="button" data-path="alt">Mit Eingriff</button><button type="button" data-go="compare">Vergleich</button></div>
   </header>
   <p id="wait">Die Inseln steigen aus dem Meer …</p>
 </main>
@@ -30,7 +31,7 @@
     <div id="track"><div id="when">Jahr <b id="year">0</b></div><div id="marks"></div><input type="range" id="time" min="0" value="0" aria-label="Jahr"></div>
     <button type="button" id="speed" aria-label="Geschwindigkeit wechseln">ruhig</button>
   </div>
-  <nav id="nav"><button type="button" data-go="chronicle">Chronik</button><button type="button" data-go="tree">Stammbaum</button><button type="button" data-go="world">Welt</button></nav>
+  <nav id="nav"><button type="button" data-go="chronicle">Chronik</button><button type="button" data-go="tree">Stammbaum</button><button type="button" data-go="sentence">Sätze</button><button type="button" data-go="act">Eingreifen</button><button type="button" data-go="world">Welt</button></nav>
 </footer>
 <script type="module" src="src/main.js"></script>
 </body>

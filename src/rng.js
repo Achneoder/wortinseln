@@ -1,5 +1,5 @@
 // Zufall aus einem Weltnamen. Nur Ganzzahl-Rechnung, damit jede Welt auf jedem Gerät gleich entsteht.
-export function makeRng(text) {
+export function makeRng(text, wrap = (f) => f) {
   let h = 1779033703 ^ text.length;
   for (let i = 0; i < text.length; i++) {
     h = Math.imul(h ^ text.charCodeAt(i), 3432918353);
@@ -11,7 +11,7 @@ export function makeRng(text) {
     return (h ^= h >>> 16) >>> 0;
   };
   let a = mix(), b = mix(), c = mix(), d = mix();
-  const next = () => {
+  const raw = () => {
     a |= 0; b |= 0; c |= 0; d |= 0;
     const t = (((a + b) | 0) + d) | 0;
     d = (d + 1) | 0;
@@ -21,7 +21,8 @@ export function makeRng(text) {
     c = (c + t) | 0;
     return (t >>> 0) / 4294967296;
   };
-  for (let i = 0; i < 12; i++) next();
+  for (let i = 0; i < 12; i++) raw();
+  const next = wrap(raw);
   const rng = {
     next,
     chance: (p) => next() < p,

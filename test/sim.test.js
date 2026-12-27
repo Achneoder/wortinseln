@@ -7,7 +7,7 @@ import { LAW, applyLaw, clip, adapt } from '../src/sounds.js';
 import { CONCEPT, CONCEPTS, SHIFTS } from '../src/concepts.js';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => `test-${i}`);
-const worlds = SEEDS.map(simulate);
+const worlds = SEEDS.map((s) => simulate(s));
 const each = (fn) => worlds.forEach((w) => fn(w, w.seed));
 
 test('gleicher Name, gleiche Welt', () => {

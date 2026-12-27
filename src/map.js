@@ -41,9 +41,9 @@ export class IslandMap {
   setWorld(world) {
     this.world = world;
     this.noise = makeNoise(world.seed);
-    this.voyages = world.events.filter((e) => e.type === 'siedlung' || e.type === 'lehn')
+    this.voyages = world.events.filter((e) => e.type === 'siedlung' || e.type === 'besuch' || e.type === 'lehn')
       .map((e) => {
-        const settle = e.type === 'siedlung';
+        const settle = e.type !== 'lehn';
         const from = world.islands[world.langs[e.from].island], to = world.islands[world.langs[e.lang].island];
         if (from === to) return null;
         return { from, to, end: e.y, len: settle ? 60 : 45, settle, word: settle ? '' : spell(world.words[e.word].origin.forms[0]), concept: e.concept, bend: this.route(from, to) };
@@ -190,6 +190,14 @@ export class IslandMap {
           g.fill();
         }
       }
+    }
+
+    for (const act of this.world.acts || []) {
+      if (act.type !== 'trennung' || act.y > year) continue;
+      const A = this.world.islands[act.a], B = this.world.islands[act.b], mx = ox + ((A.x + B.x) / 2) * s, my = oy + ((A.y + B.y) / 2) * s;
+      g.strokeStyle = '#ff6a4d'; g.lineWidth = 2.5; g.setLineDash([3, 8]); g.beginPath();
+      g.moveTo(ox + A.x * s, oy + A.y * s); g.lineTo(ox + B.x * s, oy + B.y * s); g.stroke(); g.setLineDash([]);
+      g.lineWidth = 3.5; g.beginPath(); g.moveTo(mx - 7, my - 7); g.lineTo(mx + 7, my + 7); g.moveTo(mx + 7, my - 7); g.lineTo(mx - 7, my + 7); g.stroke();
     }
 
     for (const v of this.voyages) {

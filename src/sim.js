@@ -9,8 +9,38 @@ export const WORLD_W = 1000, WORLD_H = 1300;
 // Ändert sich an der Simulation etwas, entstehen andere Welten: dann diese Zahl erhöhen.
 export const VERSION = 1;
 
-export function simulate(seed) {
-  const rng = makeRng(`wortinseln/${VERSION}/${seed}`);
+// Mitschnitt des Zufalls. Jede Entscheidung gehört zu einem Ort und einem Jahr. Nach einem Eingriff fallen
+// dort dieselben Würfel wie im ursprünglichen Verlauf. Nur so zeigt der Vergleich die Folgen des Eingriffs
+// und nicht bloß neues Würfelglück.
+const PLACES = 200, SPAN = YEARS + 1;
+const tapes = new WeakMap();
+function makeTape(seed, old) {
+  const start = old ? old.start : new Int32Array(PLACES * SPAN), count = old ? old.count : new Uint16Array(PLACES * SPAN);
+  const vals = old ? old.vals : [];
+  let salt = 0;
+  for (const c of seed) salt = Math.imul(salt ^ c.charCodeAt(0), 16777619);
+  let slot = -1, n = 0, own = 0;
+  return {
+    start, count, vals,
+    enter(place, year) { slot = place * SPAN + year; n = 0; own = Math.imul(slot + 1, 0x9e3779b1) ^ salt; if (!old) start[slot] = vals.length; },
+    wrap: (raw) => () => {
+      if (slot < 0) return raw();
+      if (!old) { const v = raw(); vals.push(v); count[slot]++; return v; }
+      if (n < count[slot]) return vals[start[slot] + n++];
+      own = (own + 0x6d2b79f5) | 0;
+      let t = Math.imul(own ^ (own >>> 15), 1 | own);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+  };
+}
+
+// acts: Eingriffe [{ y, type: 'schiff' | 'unglueck' | 'trennung', a, b }] mit Inselnummern, base: dieselbe Welt ohne sie
+export function simulate(seed, acts = [], base = null) {
+  const tape = makeTape(seed, acts.length ? tapes.get(base || simulate(seed)) : null);
+  const rng = makeRng(`wortinseln/${VERSION}/${seed}`, tape.wrap);
+  const cuts = new Set();
+  const cut = (a, b) => cuts.has(a < b ? `${a}-${b}` : `${b}-${a}`);
   const world = { seed, islands: makeIslands(rng), langs: [], words: [], changes: [], events: [] };
   let seq = 0, year = 0;
   const { islands, langs, words, changes, events } = world;
@@ -200,6 +230,7 @@ export function simulate(seed) {
     return Math.max(20, Math.sqrt(dx * dx + dy * dy) - A.r - B.r);
   }
   function contact(a, b) {
+    if (cut(a.island, b.island)) return 0;
     const d = gap(a, b) / 170;
     return (0.45 + year / 3000) / (1 + d * d);
   }
@@ -236,6 +267,39 @@ export function simulate(seed) {
     log('tod', { lang: L.id, cause, by });
   }
 
+  function settle(L, island) {
+    const D = newLang(island, L, 'siedlung');
+    D.pop = rng.int(30, 80);
+    L.pop -= D.pop;
+    nameIsland(D, L);
+    log('siedlung', { lang: D.id, from: L.id, pop: D.pop });
+  }
+  function disaster(L, cause) {
+    const refuge = living().filter((x) => x !== L && !cut(L.island, x.island)).sort((a, b) => gap(L, a) - gap(L, b))[0] || null;
+    const brought = rng.shuffle(CONCEPTS.filter((c) => L.now[c.id] !== undefined).map((c) => c.id));
+    let n = 0;
+    if (refuge) for (const c of brought) if (n < 4 && borrow(refuge, L, c, { type: 'flucht', what: cause }, 'zuflucht')) n++;
+    islands[L.island].closed = year + 150;
+    kill(L, cause, refuge ? refuge.id : null);
+  }
+  // Eingriff von außen. Was nicht mehr möglich ist, bleibt ohne Folgen.
+  function intervene(act) {
+    tape.enter(180 + acts.indexOf(act), year);
+    const A = at(act.a), B = act.b === undefined ? null : at(act.b);
+    if (act.type === 'trennung') {
+      cuts.add(act.a < act.b ? `${act.a}-${act.b}` : `${act.b}-${act.a}`);
+      log('trennung', { lang: A ? A.id : null, other: B ? B.id : null, a: act.a, b: act.b });
+    } else if (act.type === 'unglueck' && A && living().length > 1) {
+      disaster(A, islands[act.a].volcano ? 'vulkan' : 'flut');
+    } else if (act.type === 'schiff' && A && act.a !== act.b) {
+      if (!B) return settle(A, act.b);
+      let n = 0;
+      for (const c of rng.shuffle(CONCEPTS.map((x) => x.id))) if (n < 6 && borrow(B, A, c, { type: 'besuch' })) n++;
+      log('besuch', { lang: B.id, from: A.id, count: n });
+    }
+    return null;
+  }
+
   // ——— Jahr 0 ———
   const home = rng.pick(islands.filter((i) => i.r > 60)) || islands[0];
   const first = newLang(home.id, null, 'urheimat');
@@ -246,39 +310,34 @@ export function simulate(seed) {
 
   // ——— Jahr für Jahr ———
   for (year = 1; year <= YEARS; year++) {
+    for (const act of acts) if (act.y === year) intervene(act);
     for (const L of living()) L.pop += L.pop * 0.011 * (1 - L.pop / islands[L.island].cap);
 
     // Aufbruch zu unbewohnten Inseln
     for (const L of living()) {
+      tape.enter(L.island, year);
       const full = L.pop / islands[L.island].cap;
       if (full < 0.4 || year - L.born < 60 || !rng.chance(0.016 * full)) continue;
       const reach = 300 + year * 0.4;
-      const goals = islands.filter((i) => !at(i.id) && !(i.closed > year) && gap(L, i.id) < reach);
+      const goals = islands.filter((i) => !at(i.id) && !(i.closed > year) && !cut(L.island, i.id) && gap(L, i.id) < reach);
       const goal = rng.weighted(goals, (i) => 1 / (gap(L, i.id) * gap(L, i.id)));
       if (!goal) continue;
-      const D = newLang(goal.id, L, 'siedlung');
-      D.pop = rng.int(30, 80);
-      L.pop -= D.pop;
-      nameIsland(D, L);
-      log('siedlung', { lang: D.id, from: L.id, pop: D.pop });
+      settle(L, goal.id);
     }
 
     // Unglück: Eine Insel wird verlassen
     for (const L of living()) {
       if (living().length < 4 || year - L.born < 250) continue;
+      tape.enter(10 + L.island, year);
       const I = islands[L.island];
       const cause = I.volcano && rng.chance(1 / 2600) ? 'vulkan' : I.cap < 2300 && rng.chance(1 / 3600) ? 'duerre' : null;
       if (!cause) continue;
-      const refuge = living().filter((x) => x !== L).sort((a, b) => gap(L, a) - gap(L, b))[0];
-      const brought = rng.shuffle(CONCEPTS.filter((c) => L.now[c.id] !== undefined).map((c) => c.id));
-      let n = 0;
-      for (const c of brought) if (n < 4 && borrow(refuge, L, c, { type: 'flucht', what: cause }, 'zuflucht')) n++;
-      I.closed = year + 150;
-      kill(L, cause, refuge.id);
+      disaster(L, cause);
     }
 
     // Sprachwechsel: Eine kleine Gemeinschaft übernimmt die Sprache der großen Nachbarn
     for (const L of living()) {
+      tape.enter(20 + L.island, year);
       if (L.died !== null || year - L.born < 350 || living().length < 4) continue;
       if (!rng.chance(1 / 1300)) continue;
       const big = living().find((x) => x !== L && x.pop > L.pop * 1.7 && contact(L, x) > 0.2 && understanding(world, L, x) < 0.6);
@@ -297,6 +356,7 @@ export function simulate(seed) {
     }
 
     for (const L of living()) {
+      tape.enter(30 + L.island, year);
       // Lautwandel, eigener oder vom Nachbarn übernommener
       const due = L.queue.find((q) => q.y <= year);
       if (due) {
@@ -349,7 +409,9 @@ export function simulate(seed) {
     // Seehandel: Wörter reisen, eher von großen zu kleinen Gemeinschaften
     const all = living();
     for (const L of all) for (const D of all) {
-      if (L === D || !rng.chance(0.011 * contact(L, D) * Math.min(2, D.pop / (L.pop + 1)))) continue;
+      if (L === D) continue;
+      tape.enter(40 + L.island * 10 + D.island, year);
+      if (!rng.chance(0.011 * contact(L, D) * Math.min(2, D.pop / (L.pop + 1)))) continue;
       const missing = INVENTIONS.filter((c) => L.now[c.id] === undefined && D.now[c.id] !== undefined);
       if (missing.length) borrow(L, D, rng.pick(missing).id, { type: 'neuheit' });
       else borrow(L, D, rng.weighted(CONCEPTS, borrowable).id, { type: 'handel' });
@@ -367,6 +429,8 @@ export function simulate(seed) {
   }
 
   for (const L of langs) { delete L.queue; delete L.lastLaw; }
+  tapes.set(world, tape);
+  if (acts.length) world.acts = acts;
   return world;
 }
 

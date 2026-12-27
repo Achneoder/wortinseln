@@ -35,13 +35,14 @@ export function segments(form) {
   const out = [], cs = [...form];
   const add = (ms, f, o = {}) => out.push({ ms, f, av: 0, ah: 0, af: 0, nf: 4000, nb: 2000, nasal: 0, glide: 22, ...o });
   cs.forEach((c, i) => {
-    const prev = cs[i - 1], next = cs[i + 1], last = i === cs.length - 1;
+    const prev = cs[i - 1], next = cs[i + 1], last = i === cs.length - 1 || next === ' ';
     // Der Gaumenverschluss passt sich dem Nachbarvokal an
     const near = next && isVowel(next) ? vowelF(next) : prev && isVowel(prev) ? vowelF(prev) : [400, 1500, 2500];
     const locus = (place) => {
       const p = PLACE[place];
       return place === 'velar' || place === 'throat' ? [p[0], near[1] * (place === 'velar' ? 1.08 : 1), near[2] * 0.92] : p.slice(0, 3);
     };
+    if (c === ' ') return add(75, near, { glide: 30 });
     if (isVowel(c)) {
       const long = 'āēīōū'.includes(c), nasal = NASAL.includes(c) ? 1 : 0;
       const beside = (prev && isVowel(prev)) || (next && isVowel(next));

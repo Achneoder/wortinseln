@@ -1,7 +1,9 @@
 import { simulate, lookup, rootOf, YEARS } from './sim.js';
+import { grow } from './grammar.js';
+import { VERBS } from './german.js';
 import { CONCEPT, CONCEPTS } from './concepts.js';
 import { spell } from './sounds.js';
-import { nameOf, rootsOf, tell, BIG } from './history.js';
+import { nameOf, rootsOf, rootKey, langOn, tell, BIG } from './history.js';
 import { IslandMap } from './map.js';
 import { say, hush, canSpeak } from './voice.js';
 import * as pages from './panels.js';
@@ -14,7 +16,9 @@ const SPOTS = ['bucht', 'riff', 'kap', 'hafen', 'atoll', 'sund', 'lagune', 'ufer
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const map = new IslandMap($('map'));
 
-const S = { world: null, t: 0, playing: false, speed: 0, concept: 'stern', stack: [], all: false, colors: new Map() };
+const S = { world: null, base: null, alt: null, acts: [], draft: { type: 'schiff', a: 0, b: 1 },
+  plan: { subject: 'vogel', adjective: 'gross', plural: true, verb: 'sehen', object: 'stern', past: true, neg: false },
+  t: 0, playing: false, speed: 0, concept: 'stern', stack: [], all: false, colors: new Map() };
 const yearNow = () => Math.floor(S.t);
 const store = {
   get(k) { try { return localStorage.getItem(`wortinseln.${k}`); } catch { return null; } },
@@ -29,17 +33,36 @@ export function slug(text) {
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const freshName = () => `${pick(PLACES)}${pick(SPOTS)}-${1 + Math.floor(Math.random() * 999)}`;
 
+// Eingriffe stehen hinter dem Weltnamen, etwa nebelriff-1--s850-3-7--u1200-4
+const CODE = { s: 'schiff', u: 'unglueck', t: 'trennung' };
+const encode = (seed, acts) => [seed, ...acts.map((a) => `${a.type[0]}${a.y}-${a.a}${a.b === undefined ? '' : `-${a.b}`}`)].join('--');
+function decode(text) {
+  const [name, ...rest] = text.split('--');
+  const acts = rest.map((r) => r.match(/^([sut])(\d{1,4})-(\d)(?:-(\d))?$/)).filter(Boolean)
+    .map((m) => ({ y: +m[2], type: CODE[m[1]], a: +m[3], ...(m[1] === 'u' ? {} : { b: +(m[4] ?? m[3]) }) }))
+    .filter((a) => a.y >= 1 && a.y <= YEARS && a.a !== a.b).slice(0, 6);
+  return { seed: slug(name), acts };
+}
+const fullName = () => encode(S.base.seed, S.acts);
+const grammars = new WeakMap();
+const grammarOf = (world) => { if (!grammars.has(world)) grammars.set(world, grow(world)); return grammars.get(world); };
+
 // ——— Welt laden ———
-function openWorld(seed, at = null) {
+function openWorld(name, at = null, showAlt = true) {
+  const { seed, acts } = decode(name);
+  if (!seed) return;
   hush();
   S.playing = false;
   $('wait').hidden = false;
   requestAnimationFrame(() => setTimeout(() => {
-    S.world = simulate(seed);
+    if (S.base?.seed !== seed) S.base = simulate(seed);
+    S.acts = acts.filter((a) => a.a < S.base.islands.length && (a.b === undefined || a.b < S.base.islands.length)).sort((x, y) => x.y - y.y);
+    S.alt = S.acts.length ? simulate(seed, S.acts, S.base) : null;
+    S.world = S.alt && showAlt ? S.alt : S.base;
     S.stack = [];
     S.t = at ?? (calm.matches ? YEARS : 0);
-    store.set('seed', seed);
-    if (location.hash.slice(1) !== seed) location.hash = seed;
+    store.set('seed', fullName());
+    if (location.hash.slice(1) !== fullName()) location.hash = fullName();
     map.setWorld(S.world);
     $('labels').replaceChildren(...S.world.islands.map((i) => {
       const b = document.createElement('button');
@@ -48,7 +71,9 @@ function openWorld(seed, at = null) {
       return b;
     }));
     $('marks').innerHTML = S.world.events.filter((e) => e.type === 'siedlung' || (e.type === 'tod'))
-      .map((e) => `<i class="${e.type}" style="left:${(e.y / YEARS) * 100}%"></i>`).join('');
+      .map((e) => `<i class="${e.type}" style="left:${(e.y / YEARS) * 100}%"></i>`).join('')
+      + S.acts.map((a) => `<i class="mine" style="left:${(a.y / YEARS) * 100}%"></i>`).join('');
+    $('paths').hidden = !S.alt;
     follow(S.concept);
     layout();
     showSheet();
@@ -60,7 +85,10 @@ function openWorld(seed, at = null) {
 function follow(concept) {
   S.concept = concept;
   store.set('concept', concept);
-  S.colors = new Map(rootsOf(S.world, concept).map((r, i) => [r, PALETTE[i % PALETTE.length]]));
+  // Dasselbe alte Wort hat in beiden Verläufen dieselbe Farbe
+  const keys = [S.base, S.alt].filter(Boolean).flatMap((w) => rootsOf(w, concept).map((r) => ({ key: rootKey(w, r), y: w.words[r].year })));
+  keys.sort((a, b) => a.y - b.y);
+  S.colors = new Map([...new Set(keys.map((k) => k.key))].map((k, i) => [k, PALETTE[i % PALETTE.length]]));
   $('concept-name').textContent = CONCEPT[concept].gloss;
 }
 
@@ -72,6 +100,15 @@ function layout() {
   const insets = { top: flat ? 6 : $('top').offsetHeight + 4, bottom: 10 };
   const key = [box.width, box.height, insets.top, night, S.world.seed].join();
   if (key !== size && box.width && box.height) { size = key; map.layout(box.width, box.height, insets, night); }
+  paint(true);
+}
+
+const colorOf = (world, word) => S.colors.get(rootKey(world, rootOf(world, word)));
+function choosePath(alt) {
+  if (!S.alt || S.world === (alt ? S.alt : S.base)) return;
+  hush();
+  S.world = alt ? S.alt : S.base;
+  map.setWorld(S.world);
   paint(true);
 }
 
@@ -92,7 +129,7 @@ function paint(force) {
     const tag = $('labels').children[I.id], hit = L && lookup(world, L, S.concept, y);
     tag.hidden = !L;
     if (!L) continue;
-    const root = hit ? rootOf(world, hit.word) : null, color = hit ? S.colors.get(root) : null;
+    const root = hit ? rootOf(world, hit.word) : null, color = hit ? colorOf(world, hit.word) : null;
     if (hit) { roots.add(root); count++; halos[I.id] = color; }
     const text = hit ? spell(hit.form) : 'kein Wort';
     const [w, small] = tag.children;
@@ -113,6 +150,7 @@ function paint(force) {
   }
   map.setHalos(halos);
   $('concept-count').textContent = !count ? 'noch unbekannt' : roots.size === 1 ? 'überall dasselbe Wort' : `${roots.size} Wörter verschiedener Herkunft`;
+  document.querySelectorAll('#paths button[data-path]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.path === 'alt') === (world === S.alt))));
   ticker(y, jump);
   if (S.stack.length) refresh();
 }
@@ -158,21 +196,34 @@ function frame(now) {
 }
 
 // ——— Blatt ———
-const RENDER = { word: pages.wordPage, lang: pages.langPage, concept: pages.conceptPage, chronicle: pages.chroniclePage, tree: pages.treePage, world: pages.worldPage };
-const TITLES = { word: 'Wortgeschichte', lang: 'Insel und Sprache', concept: 'Wort wählen', chronicle: 'Chronik', tree: 'Stammbaum', world: 'Welt' };
+const RENDER = { word: pages.wordPage, lang: pages.langPage, concept: pages.conceptPage, chronicle: pages.chroniclePage, tree: pages.treePage, world: pages.worldPage, sentence: pages.sentencePage, act: pages.actPage, compare: pages.comparePage };
+const TITLES = { word: 'Wortgeschichte', lang: 'Insel und Sprache', concept: 'Wort wählen', chronicle: 'Chronik', tree: 'Stammbaum', world: 'Welt', sentence: 'Sätze', act: 'Eingreifen', compare: 'Vergleich' };
+const LIVE = (p) => p.page !== 'world';
 let sheetYear = -1, sheetTimer = 0;
+// Vorauswahl beim Eingreifen immer auf bewohnte Inseln legen
+function fixDraft() {
+  const d = S.draft, y = yearNow(), full = S.world.islands.filter((i) => langOn(S.world, i.id, y)).map((i) => i.id);
+  if (!full.includes(d.a)) d.a = full[0];
+  const goals = (d.type === 'schiff' ? S.world.islands.map((i) => i.id) : full).filter((i) => i !== d.a);
+  if (!goals.includes(d.b)) d.b = goals.find((i) => !full.includes(i)) ?? goals[0];
+}
 function render() {
   hush();
+  fixDraft();
   const p = S.stack.at(-1), body = $('sheet-body');
   const open = new Set([...body.querySelectorAll('details[open]')].map((d) => d.dataset.key));
-  body.innerHTML = RENDER[p.page]({ world: S.world, year: yearNow(), concept: S.concept, all: S.all }, p.id);
+  body.innerHTML = RENDER[p.page]({
+    world: S.world, year: yearNow(), concept: S.concept, all: S.all, plan: S.plan, draft: S.draft, acts: S.acts, colorOf,
+    base: S.base, alt: S.alt, showAlt: S.world === S.alt, other: S.alt ? (S.world === S.alt ? S.base : S.alt) : null,
+    get grammar() { return grammarOf(S.world); },
+  }, p.id);
   body.querySelectorAll('details').forEach((d) => { d.open = open.has(d.dataset.key); });
   sheetYear = yearNow();
 }
 function refresh() {
   const p = S.stack.at(-1);
-  if (p.page === 'world' || sheetYear === yearNow() || sheetTimer) return;
-  sheetTimer = setTimeout(() => { sheetTimer = 0; if (S.stack.length && S.stack.at(-1).page !== 'world') render(); }, 160);
+  if (!LIVE(p) || document.activeElement?.tagName === 'SELECT' || sheetYear === yearNow() || sheetTimer) return;
+  sheetTimer = setTimeout(() => { sheetTimer = 0; if (S.stack.length && LIVE(S.stack.at(-1))) render(); }, 160);
 }
 function showSheet() {
   const p = S.stack.at(-1);
@@ -235,27 +286,54 @@ function story(button) {
 
 // ——— Bedienung ———
 document.addEventListener('click', (ev) => {
-  const el = ev.target.closest('[data-go],[data-concept],[data-all],[data-act],[data-say],[data-story],#listen,.tag');
+  const el = ev.target.closest('[data-go],[data-concept],[data-all],[data-act],[data-say],[data-story],[data-chorus],[data-flag],[data-kind],[data-undo],[data-path],#listen,.tag');
   if (!el || !S.world) return;
   if (el.classList.contains('tag')) return el.dataset.word ? open('word', +el.dataset.word, true) : open('lang', +el.dataset.lang, true);
   if (el.id === 'listen') { close(); return tour(el); }
   if (el.dataset.say) return perform(el, [{ form: el.dataset.say, island: islandOf(el.dataset.lang) }]);
   if (el.dataset.story) return story(el);
+  if (el.dataset.chorus) {
+    return perform(el, [...document.querySelectorAll('#sheet-body .said')].map((li) => {
+      const ear = li.querySelector('.ear');
+      return { el: li, scroll: true, form: ear.dataset.say, island: islandOf(ear.dataset.lang) };
+    }));
+  }
+  if (el.dataset.flag) { S.plan[el.dataset.flag] = !S.plan[el.dataset.flag]; return render(); }
+  if (el.dataset.kind) { S.draft.type = el.dataset.kind; return render(); }
+  if (el.dataset.path) { close(); return choosePath(el.dataset.path === 'alt'); }
+  if (el.dataset.undo) return change(S.acts.filter((_, i) => i !== +el.dataset.undo), S.t);
+  if (el.dataset.act === 'do') {
+    const { type, a, b } = S.draft, y = Math.max(1, yearNow() + 1);
+    return change([...S.acts, { y, type, a, ...(type === 'unglueck' ? {} : { b }) }], Math.max(0, y - 25), true);
+  }
   if (el.dataset.concept) { follow(el.dataset.concept); close(); return paint(true); }
   if (el.dataset.all !== undefined) { S.all = !!el.dataset.all; return render(); }
   if (el.dataset.act === 'new') return openWorld(freshName());
   if (el.dataset.act === 'copy') {
     const done = (t) => { el.textContent = t; };
-    return navigator.clipboard?.writeText(S.world.seed).then(() => done('Kopiert'), () => done(S.world.seed)) ?? done(S.world.seed);
+    return navigator.clipboard?.writeText(fullName()).then(() => done('Kopiert'), () => done(fullName())) ?? done(fullName());
   }
-  const nav = !!el.closest('#nav,#top,#news');
+  const nav = !!el.closest('#nav,#top,#news,#paths');
   if (nav && S.stack.at(-1)?.page === el.dataset.go) return close();
   open(el.dataset.go, el.dataset.id === undefined ? null : +el.dataset.id, nav);
 });
+function change(acts, t, run = false) {
+  openWorld(encode(S.base.seed, acts), t);
+  if (run && !calm.matches) setTimeout(function go() { if ($('wait').hidden) play(true); else setTimeout(go, 60); }, 80);
+}
+document.addEventListener('change', (ev) => {
+  const f = ev.target.dataset?.field, v = ev.target.value;
+  if (!f) return;
+  if (f === 'act-a') S.draft.a = +v;
+  else if (f === 'act-b') S.draft.b = +v;
+  else S.plan[f] = v || null;
+  if (f === 'verb') S.plan.object = VERBS[v][4] ? S.plan.object || 'stern' : null;
+  render();
+});
 document.addEventListener('submit', (ev) => {
   ev.preventDefault();
-  const name = slug($('world-name').value);
-  if (name) openWorld(name);
+  const name = $('world-name').value.trim();
+  if (decode(name).seed) openWorld(name);
 });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && S.stack.length) close();
@@ -268,7 +346,7 @@ $('speed').onclick = () => { S.speed = (S.speed + 1) % SPEEDS.length; $('speed')
 $('listen').hidden = !canSpeak;
 $('time').max = YEARS;
 $('time').oninput = (ev) => { play(false); S.t = +ev.target.value; paint(true); };
-addEventListener('hashchange', () => { const s = slug(location.hash.slice(1)); if (s && s !== S.world?.seed) openWorld(s); });
+addEventListener('hashchange', () => { const s = location.hash.slice(1); if (decode(s).seed && S.base && s !== fullName()) openWorld(s); });
 let resizeTimer = 0;
 const boxObserver = new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(layout, 120); });
 boxObserver.observe($('map'));
@@ -280,10 +358,10 @@ document.fonts?.ready.then(() => S.world && paint(true));
 function start(kept) {
   const c = kept?.concept || store.get('concept');
   if (CONCEPT[c]) S.concept = c;
-  const seed = slug(location.hash.slice(1)) || kept?.seed || slug(store.get('seed') || '') || 'nebelriff-1';
-  openWorld(seed, kept?.seed === seed ? kept.t : null);
+  const name = [location.hash.slice(1), kept?.seed, store.get('seed'), 'nebelriff-1'].find((s) => s && decode(s).seed);
+  openWorld(name, kept?.seed === name ? kept.t : null);
   requestAnimationFrame(frame);
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => (S.world ? { seed: S.world.seed, t: S.t, concept: S.concept } : {}));
+hot?.snapshot?.(() => (S.world ? { seed: fullName(), t: S.t, concept: S.concept } : {}));
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});

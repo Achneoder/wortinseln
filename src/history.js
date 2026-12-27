@@ -1,5 +1,5 @@
 // Liest das Protokoll der Simulation und macht daraus deutsche Sätze. Hier wird nichts erfunden.
-import { CONCEPT, CORE } from './concepts.js';
+import { CONCEPT, CONCEPTS, CORE } from './concepts.js';
 import { LAW, spell, spellName } from './sounds.js';
 import { formAt, lookup, rootOf, isPassedOn } from './sim.js';
 
@@ -25,7 +25,8 @@ function why(world, cause, year) {
     case 'ort': return `Anlass: ${cause.why}.`;
     case 'handel': return 'Es kam über den Seehandel.';
     case 'neuheit': return 'Mit der Sache kam auch das Wort.';
-    case 'flucht': return cause.what === 'vulkan' ? 'Menschen auf der Flucht vor dem Vulkan brachten es mit.' : 'Menschen auf der Flucht vor der Dürre brachten es mit.';
+    case 'flucht': return `Menschen auf der Flucht vor ${{ vulkan: 'dem Vulkan', duerre: 'der Dürre', flut: 'der Sturmflut' }[cause.what]} brachten es mit.`;
+    case 'besuch': return 'Ein Schiff, das du geschickt hast, brachte es mit.';
     case 'substrat': return 'Die Insel wechselte die Sprache, dieses Wort aus der alten blieb.';
     case 'bedeutung': return `Das Wort für ${mean(cause.concept)} hat seinen Platz eingenommen.`;
     default: return '';
@@ -110,16 +111,17 @@ export function rootsOf(world, concept) {
   return roots;
 }
 
-export const BIG = new Set(['anfang', 'siedlung', 'tod', 'sprachwechsel', 'grenze', 'erfindung']);
+export const BIG = new Set(['anfang', 'siedlung', 'tod', 'sprachwechsel', 'grenze', 'erfindung', 'trennung', 'besuch']);
 export function tell(world, e) {
   const n = (lang) => nameOf(world, lang, e.y);
   const w = e.word === undefined ? null : world.words[e.word];
   switch (e.type) {
     case 'anfang': return `Die ersten Siedler leben auf ${n(0)} und sprechen eine gemeinsame Sprache mit ${CORE.length} überlieferten Wörtern.`;
     case 'siedlung': return `${e.pop} Menschen brechen von ${n(e.from)} auf und besiedeln ${n(e.lang)}.`;
-    case 'tod': return e.cause === 'vulkan'
-      ? `Der Vulkan auf ${n(e.lang)} bricht aus. Die Insel wird verlassen, ihre Sprache verstummt. Einige Wörter überleben auf ${n(e.by)}.`
-      : e.cause === 'duerre' ? `Nach langer Dürre wird ${n(e.lang)} verlassen, die Sprache verstummt. Einige Wörter überleben auf ${n(e.by)}.` : null;
+    case 'tod': return e.cause === 'sprachwechsel' ? null
+      : `${{ vulkan: `Der Vulkan auf ${n(e.lang)} bricht aus. Die Insel wird verlassen`, duerre: `Nach langer Dürre wird ${n(e.lang)} verlassen`, flut: `Eine Sturmflut trifft ${n(e.lang)}. Die Insel wird verlassen` }[e.cause]}, ihre Sprache verstummt.${e.by === null ? '' : ` Überlebende fliehen nach ${n(e.by)}.`}`;
+    case 'trennung': return e.lang === null || e.other === null ? 'Zwei Inseln verlieren den Kontakt zueinander.' : `${n(e.lang)} und ${n(e.other)} verlieren den Kontakt zueinander. Kein Schiff fährt mehr zwischen ihnen.`;
+    case 'besuch': return `Ein Schiff von ${n(e.from)} erreicht ${n(e.lang)} und bringt ${e.count === 1 ? 'ein Wort' : `${e.count} Wörter`} mit.`;
     case 'sprachwechsel': return `Auf ${n(e.lang)} spricht man nun wie auf ${n(e.from)}. Die alte Sprache der Insel ist ausgestorben, nur einzelne Wörter bleiben.`;
     case 'grenze': return `Die Menschen von ${n(e.lang)} und ${n(e.from)} verstehen einander kaum noch. Aus einem Dialekt ist eine Sprache geworden.`;
     case 'erfindung': return `Etwas Neues auf ${n(e.lang)}: ${gloss(e.concept)}. Man nennt es ${quote(w.form0)}.`;
@@ -132,4 +134,47 @@ export function tell(world, e) {
     }
     default: return null;
   }
+}
+
+// ——— Zwei Verläufe derselben Welt ———
+export const rootKey = (world, id) => { const w = world.words[id]; return `${w.year}|${world.langs[w.lang].island}|${w.form0}`; };
+export const langOn = (world, island, year) => world.langs.find((l) => l.island === island && l.born <= year && (l.died === null || l.died > year)) || null;
+
+// Das erste Jahr, in dem sich eine Insel in beiden Verläufen unterscheidet
+export function partings(a, b) {
+  const story = (world) => {
+    const out = world.islands.map(() => []);
+    for (const L of world.langs) {
+      const list = out[L.island];
+      list.push([L.born, `+${L.how}`]);
+      if (L.died !== null) list.push([L.died, `-${L.death.cause}`]);
+      for (const i of L.changes) { const c = world.changes[i]; list.push([c.y, `${c.law}:${c.affected.map((x) => x.after)}`]); }
+      for (const id of L.words) {
+        const w = world.words[id];
+        if (w.origin.type !== 'erbe') list.push([w.year, `w${w.form0}`]);
+        for (const s of w.steps) if (s.type !== 'laut') list.push([s.y, `${s.type}${s.after}`]);
+      }
+    }
+    return out.map((l) => l.sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1)));
+  };
+  const A = story(a), B = story(b);
+  return A.map((list, i) => {
+    for (let k = 0; k < Math.max(list.length, B[i].length); k++) {
+      const x = list[k], y = B[i][k];
+      if (!x || !y || x[0] !== y[0] || x[1] !== y[1]) return Math.min(x ? x[0] : Infinity, y ? y[0] : Infinity);
+    }
+    return null;
+  });
+}
+export function sameWords(a, b, island, year) {
+  const A = langOn(a, island, year), B = langOn(b, island, year);
+  if (!A || !B) return null;
+  let same = 0, n = 0;
+  for (const c of CONCEPTS) {
+    const x = lookup(a, A, c.id, year), y = lookup(b, B, c.id, year);
+    if (!x && !y) continue;
+    n++;
+    if (x && y && x.form === y.form) same++;
+  }
+  return Math.round((100 * same) / n);
 }
